@@ -51,7 +51,8 @@ module Garnet::ShaderCompiler
         end
       end
       generated = @config.generated_dir(file)
-      relative = ::Path[generated].relative_to(@config.crystal_dir).to_s
+      # Forward slashes on every platform, so the generated module is identical everywhere.
+      relative = ::Path[generated].relative_to(@config.crystal_dir).to_posix.to_s
       files = {} of String => Bytes
       paths = {} of String => Hash(String, String)
       functions = {} of String => String
