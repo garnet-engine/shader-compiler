@@ -1,0 +1,16 @@
+/lib/
+/native/*.a
+/native/*.o
+/native/vendor/src/*.o
+
+/docs/
+/doc/
+/bin/
+/.shards/
+/.crystal/
+/shard.lock
+/shard.override.yml
+*.dwarf
+*.dSYM/
+**/.DS_Store
+/native/**/*.o

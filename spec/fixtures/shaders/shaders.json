@@ -1,0 +1,5 @@
+{
+  "namespace": "Fixture::Shaders",
+  "crystal": "../src",
+  "programs": ["surface.slang"]
+}

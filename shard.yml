@@ -1,0 +1,18 @@
+name: garnet-shader-compiler
+version: 0.1.0
+crystal: ">= 1.19.1"
+license: MIT
+description: Builds Slang shader programs into SPIR-V, MSL, GLSL and typed Crystal modules
+targets:
+  garnet-shaders:
+    main: src/main.cr
+dependencies:
+  slang:
+    github: garnet-engine/slang.cr
+    branch: main
+  spirv_cross:
+    github: garnet-engine/spirv-cross.cr
+    branch: main
+  spirv:
+    github: garnet-engine/spirv.cr
+    branch: main

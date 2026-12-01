@@ -1,0 +1,110 @@
+module Garnet::ShaderCompiler
+  # Translates one entry point's SPIR-V to each backend's language and checks
+  # the parts of its interface the renderers rely on.
+  module Translator
+    # Built-ins that need Vulkan draw-parameter features Garnet's renderers do not enable.
+    DRAW_PARAMETERS = {SPIRV::BuiltIn::BaseVertex, SPIRV::BuiltIn::BaseInstance, SPIRV::BuiltIn::DrawIndex}
+    MSL_VERSION     = SPIRVCross.msl_version(2, 1)
+
+    # MSL for *platform*, with SPIR-V bindings as buffer, texture and sampler
+    # indices. Returns the source and the entry point's function name.
+    def self.metal(spirv : Bytes, entry : Entry, platform : SPIRVCross::MSLPlatform) : Tuple(String, String)
+      context = SPIRVCross::Context.new
+      begin
+        compiler = context.compiler(spirv, :msl)
+        compiler.set(:msl_version, MSL_VERSION).set(:msl_platform, platform).set(:msl_enable_decoration_binding, true)
+        source = compiler.compile
+        point = compiler.entry_points.find!(&.name.==(entry.name))
+        {source, compiler.cleansed_name(point)}
+      ensure
+        context.close
+      end
+    end
+
+    # GLSL 330 core, or ESSL 300 with *es*. GLSL 330 has no binding layouts,
+    # so names stand in for them: uniform blocks are named
+    # `garnet_block<binding>` and combined samplers `garnet_sampler<binding>`,
+    # which renderers bind to the same-numbered block binding and texture
+    # unit, and varyings are named `garnet_varying<location>` on both sides,
+    # because GLSL 330 matches them by name. The vertex stage maps depth to
+    # GL's -1..1 range.
+    def self.glsl(spirv : Bytes, mod : SPIRV::Module, es : Bool) : String
+      context = SPIRVCross::Context.new
+      begin
+        compiler = context.compiler(spirv, :glsl)
+        compiler.set(:glsl_version, es ? 300 : 330).set(:glsl_es, es)
+        compiler.set(:glsl_enable420pack_extension, false).set(:glsl_support_nonzero_base_instance, false)
+        compiler.set(:fixup_depth_convention, true)
+        if es
+          compiler.set(:glsl_es_default_float_precision_highp, true).set(:glsl_es_default_int_precision_highp, true)
+        end
+        varyings(mod).each { |variable| compiler.rename(variable.id, "garnet_varying#{variable.location}") }
+        mod.resources.each do |resource|
+          next unless binding = resource.binding
+          case resource.kind
+          when .uniform_block? then compiler.rename(resource.type.id, block_name(binding))
+          when .sampled_image? then compiler.rename(resource.id, sampler_name(binding))
+          end
+        end
+        compiler.compile
+      ensure
+        context.close
+      end
+    end
+
+    # The GLSL name of the uniform block at *binding*.
+    def self.block_name(binding : Int) : String
+      "garnet_block#{binding}"
+    end
+
+    # The GLSL name of the combined sampler at *binding*.
+    def self.sampler_name(binding : Int) : String
+      "garnet_sampler#{binding}"
+    end
+
+    # The vertex outputs or fragment inputs that link stages.
+    def self.varyings(mod : SPIRV::Module) : Array(SPIRV::Interface)
+      entry = mod.entry_points.first
+      list = case entry.model
+             when .vertex?   then mod.outputs(entry)
+             when .fragment? then mod.inputs(entry)
+             else                 [] of SPIRV::Interface
+             end
+      list.reject(&.builtin)
+    end
+
+    # Checks *mod*, the SPIR-V of *entry* for *backend*: varyings need
+    # locations, draw-parameter built-ins are not available, and every
+    # uniform block must match Slang's reflected layout so one packer serves
+    # every backend.
+    def self.check(mod : SPIRV::Module, entry : Entry, backend : String, reflection : Reflection, label : String) : Nil
+      where = "#{label} #{entry.name} (#{backend})"
+      point = mod.entry_points.find(&.name.==(entry.name)) || raise Error.new("#{where}: SPIR-V lacks the entry point")
+      varyings(mod).each do |variable|
+        raise Error.new("#{where}: varying #{variable.name} has no location") unless variable.location
+      end
+      (mod.inputs(point) + mod.outputs(point)).each do |variable|
+        if (builtin = variable.builtin) && DRAW_PARAMETERS.includes?(builtin)
+          raise Error.new("#{where}: uses #{builtin}, which needs Vulkan draw parameters. Use SV_VulkanInstanceID or SV_VulkanVertexID")
+        end
+      end
+      mod.resources.select(&.kind.uniform_block?).each do |resource|
+        reflected = reflection.resources.find { |candidate| candidate.binding == resource.binding && candidate.set == resource.set }
+        block = reflected.try(&.block).try { |name| reflection.blocks.find(&.name.==(name)) } ||
+                raise Error.new("#{where}: uniform block at binding #{resource.binding} is missing from reflection")
+        compare(mod.block(resource.type.id), block, where)
+      end
+    end
+
+    private def self.compare(actual : SPIRV::Block, expected : Block, where : String) : Nil
+      unless actual.members.size == expected.fields.size
+        raise Error.new("#{where}: #{expected.name} has #{actual.members.size} members in SPIR-V but #{expected.fields.size} in reflection")
+      end
+      actual.members.zip(expected.fields) do |member, field|
+        unless member.name == field.name && member.offset == field.offset && member.size == field.size
+          raise Error.new("#{where}: #{expected.name}.#{field.name} is #{member.name} at #{member.offset} (#{member.size} bytes) in SPIR-V but at #{field.offset} (#{field.size} bytes) in reflection")
+        end
+      end
+    end
+  end
+end

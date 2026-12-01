@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: 1.19.1
+
+      - name: Check formatting
+        run: crystal tool format --check src spec
+
+      - name: Install shards and build the native libraries
+        run: shards install
+
+      - name: Run specs
+        run: crystal spec
+
+      - name: Check the committed fixture output is current
+        run: crystal run src/main.cr -- build spec/fixtures/shaders --check
+
+  windows:
+    # MSVC builds of the native code, the Windows Slang release and Crystal's
+    # win32 target. make runs from Git Bash, whose sh runs the recipes.
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: 1.19.1
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install make
+        run: choco install make --no-progress -y
+
+      - name: Install shards and build the native libraries
+        run: shards install
+
+      - name: Put the Slang DLLs on PATH
+        run: echo "$PWD/lib/slang/native/vendor/slang-$(cat lib/slang/native/SLANG_VERSION)/bin" >> "$GITHUB_PATH"
+
+      - name: Run specs
+        run: crystal spec
+
+      - name: Check the committed fixture output is current
+        run: crystal run src/main.cr -- build spec/fixtures/shaders --check
