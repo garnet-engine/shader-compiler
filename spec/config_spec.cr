@@ -3,23 +3,28 @@ require "./spec_helper"
 private alias Config = Garnet::ShaderCompiler::Config
 private alias Error = Garnet::ShaderCompiler::Error
 
+# *path* as this platform spells it absolutely (a drive letter on Windows).
+private def abs(path : String) : String
+  File.expand_path(path)
+end
+
 describe Garnet::ShaderCompiler::Config do
   it "reads namespace, output directory, programs and includes" do
     config = Config.parse(%({"namespace": "A::B", "crystal": "../src/a", "programs": ["one.slang"], "include": ["../common"]}), "/work/shaders")
     config.namespace.should eq("A::B")
     config.programs.should eq(["one.slang"])
-    config.crystal_dir.should eq("/work/src/a")
-    config.generated_dir("one.slang").should eq("/work/shaders/generated/one")
-    config.search_paths.should eq(["/work/shaders", "/work/common"])
-    config.source("one.slang").should eq("/work/shaders/one.slang")
+    config.crystal_dir.should eq(abs("/work/src/a"))
+    config.generated_dir("one.slang").should eq(File.join(abs("/work/shaders"), "generated", "one"))
+    config.search_paths.should eq([abs("/work/shaders"), abs("/work/common")])
+    config.source("one.slang").should eq(File.join(abs("/work/shaders"), "one.slang"))
   end
 
   it "searches extra include paths after its own" do
     config = Config.parse(%({"namespace": "A", "crystal": "src", "programs": ["a.slang"], "include": ["lib"]}), "/work/shaders")
     extended = config.with_includes(["/engine/shaders", "/work/shaders"])
-    extended.search_paths.should eq(["/work/shaders", "/work/shaders/lib", "/engine/shaders"])
-    extended.extra_includes.should eq(["/engine/shaders", "/work/shaders"])
-    config.search_paths.should eq(["/work/shaders", "/work/shaders/lib"])
+    extended.search_paths.should eq([abs("/work/shaders"), abs("/work/shaders/lib"), abs("/engine/shaders")])
+    extended.extra_includes.should eq([abs("/engine/shaders"), abs("/work/shaders")])
+    config.search_paths.should eq([abs("/work/shaders"), abs("/work/shaders/lib")])
   end
 
   it "loads shaders.json from a directory" do
