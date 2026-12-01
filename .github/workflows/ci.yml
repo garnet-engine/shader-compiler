@@ -77,7 +77,8 @@ jobs:
         run: shards install
 
       - name: Put the Slang DLLs on PATH
-        run: echo "$PWD/lib/slang/native/vendor/slang-$(cat lib/slang/native/SLANG_VERSION)/bin" >> "$GITHUB_PATH"
+        # GITHUB_PATH takes Windows paths.
+        run: cygpath -w "$PWD/lib/slang/native/vendor/slang-$(cat lib/slang/native/SLANG_VERSION)/bin" >> "$GITHUB_PATH"
 
       - name: Run specs
         run: crystal spec
