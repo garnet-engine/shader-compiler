@@ -72,15 +72,22 @@ module Garnet::ShaderCompiler
       Sampler2D
       Texture2D
       Sampler
+      StorageBuffer
+      RWStorageBuffer
+      StorageImage
     end
 
-    # The manifest spelling: `uniform_block`, `sampler2d`, `texture2d` or `sampler`.
+    # The manifest spelling: `uniform_block`, `sampler2d`, `texture2d`,
+    # `sampler`, `storage_buffer`, `rw_storage_buffer` or `storage_image`.
     def kind_name : String
       case kind
-      in .uniform_block? then "uniform_block"
-      in .sampler2_d?    then "sampler2d"
-      in .texture2_d?    then "texture2d"
-      in .sampler?       then "sampler"
+      in .uniform_block?     then "uniform_block"
+      in .sampler2_d?        then "sampler2d"
+      in .texture2_d?        then "texture2d"
+      in .sampler?           then "sampler"
+      in .storage_buffer?    then "storage_buffer"
+      in .rw_storage_buffer? then "rw_storage_buffer"
+      in .storage_image?     then "storage_image"
       end
     end
 
@@ -103,6 +110,7 @@ module Garnet::ShaderCompiler
     enum Kind
       CBV
       SRV
+      UAV
       Sampler
     end
 
@@ -111,16 +119,19 @@ module Garnet::ShaderCompiler
     def self.for(reflection : Reflection) : Array(HLSLRegister)
       reflection.resources.flat_map do |resource|
         kinds = case resource.kind
-                in .uniform_block? then [Kind::CBV]
-                in .sampler2_d?    then [Kind::SRV, Kind::Sampler]
-                in .texture2_d?    then [Kind::SRV]
-                in .sampler?       then [Kind::Sampler]
+                in .uniform_block?     then [Kind::CBV]
+                in .sampler2_d?        then [Kind::SRV, Kind::Sampler]
+                in .texture2_d?        then [Kind::SRV]
+                in .sampler?           then [Kind::Sampler]
+                in .storage_buffer?    then [Kind::SRV]
+                in .rw_storage_buffer? then [Kind::UAV]
+                in .storage_image?     then [Kind::UAV]
                 end
         kinds.map { |kind| new(resource.name, kind, resource.binding, resource.set) }
       end
     end
 
-    # The manifest and generated-module spelling: `cbv`, `srv` or `sampler`.
+    # The manifest and generated-module spelling: `cbv`, `srv`, `uav` or `sampler`.
     def kind_name : String
       kind.to_s.downcase
     end
@@ -130,6 +141,7 @@ module Garnet::ShaderCompiler
       case kind
       in .cbv?     then 'b'
       in .srv?     then 't'
+      in .uav?     then 'u'
       in .sampler? then 's'
       end
     end

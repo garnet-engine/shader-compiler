@@ -31,13 +31,18 @@ module Garnet::ShaderCompiler
     # unit, and varyings are named `garnet_varying<location>` on both sides,
     # because GLSL 330 matches them by name. The vertex stage maps depth to
     # GL's -1..1 range.
-    def self.glsl(spirv : Bytes, mod : SPIRV::Module, es : Bool) : String
+    def self.glsl(spirv : Bytes, mod : SPIRV::Module, es : Bool, *, compute : Bool = false) : String
       context = SPIRVCross::Context.new
       begin
         compiler = context.compiler(spirv, :glsl)
-        compiler.set(:glsl_version, es ? 300 : 330).set(:glsl_es, es)
+        version = if compute
+                    es ? 310 : 430
+                  else
+                    es ? 300 : 330
+                  end
+        compiler.set(:glsl_version, version).set(:glsl_es, es)
         compiler.set(:glsl_enable420pack_extension, false).set(:glsl_support_nonzero_base_instance, false)
-        compiler.set(:fixup_depth_convention, true)
+        compiler.set(:fixup_depth_convention, true) unless compute
         if es
           compiler.set(:glsl_es_default_float_precision_highp, true).set(:glsl_es_default_int_precision_highp, true)
         end
