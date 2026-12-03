@@ -101,8 +101,8 @@ module Garnet::ShaderCompiler
       # extra isnan tests; GL shaders use the plain forms, as GLSL authors would.
       gl_spirv = SPIRV::Transform.relax_nan_min_max(modules[:gl][0])
       gl_module = SPIRV::Module.parse(gl_spirv)
-      files["#{entry.name}.glsl"] = Translator.glsl(gl_spirv, gl_module, es: false).to_slice
-      files["#{entry.name}.essl"] = Translator.glsl(gl_spirv, gl_module, es: true).to_slice
+      files["#{entry.name}.glsl"] = Translator.glsl(gl_spirv, gl_module, es: false, compute: entry.stage.compute?).to_slice
+      files["#{entry.name}.essl"] = Translator.glsl(gl_spirv, gl_module, es: true, compute: entry.stage.compute?).to_slice
       gl_module.resources.select(&.kind.uniform_block?).each do |resource|
         next unless binding = resource.binding
         if reflected = reflection.resources.find { |candidate| candidate.binding == binding && candidate.set == resource.set }

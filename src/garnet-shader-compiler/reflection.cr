@@ -42,8 +42,16 @@ module Garnet::ShaderCompiler
     private def self.resource_kind(type : JSON::Any, location : String) : Resource::Kind
       shape = type["baseShape"]?.try(&.as_s)
       combined = type["combined"]?.try(&.as_bool) || false
-      raise Error.new("#{location}: unsupported resource shape #{shape}") unless shape == "texture2D"
-      combined ? Resource::Kind::Sampler2D : Resource::Kind::Texture2D
+      access = type["access"]?.try(&.as_s?)
+      case shape
+      when "texture2D"
+        return Resource::Kind::StorageImage if access == "readWrite"
+        combined ? Resource::Kind::Sampler2D : Resource::Kind::Texture2D
+      when "structuredBuffer", "byteAddressBuffer"
+        access == "readWrite" ? Resource::Kind::RWStorageBuffer : Resource::Kind::StorageBuffer
+      else
+        raise Error.new("#{location}: unsupported resource shape #{shape}")
+      end
     end
 
     private def self.block(name : String, fields : Array(JSON::Any), location : String) : Block
