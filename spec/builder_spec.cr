@@ -16,8 +16,9 @@ describe Garnet::ShaderCompiler::Builder do
       changed = build(dir)
       generated = File.join(dir, "generated", "surface")
       Dir.children(generated).sort.should eq(%w[
-        surface.json surfaceFragment.essl surfaceFragment.glsl surfaceFragment.ios.metal surfaceFragment.metal
-        surfaceFragment.spv surfaceVertex.essl surfaceVertex.glsl surfaceVertex.ios.metal surfaceVertex.metal surfaceVertex.spv
+        surface.json surfaceFragment.essl surfaceFragment.glsl surfaceFragment.hlsl surfaceFragment.ios.metal
+        surfaceFragment.metal surfaceFragment.spv surfaceVertex.essl surfaceVertex.glsl surfaceVertex.hlsl
+        surfaceVertex.ios.metal surfaceVertex.metal surfaceVertex.spv
       ])
       crystal = File.join(dir, "..", "src", "surface.cr")
       changed.map { |path| File.expand_path(path) }.should contain(File.expand_path(crystal))
@@ -59,6 +60,62 @@ describe Garnet::ShaderCompiler::Builder do
     read(FIXTURE_SHADERS, "surfaceFragment.essl").should start_with("#version 300 es\nprecision highp float;")
   end
 
+  it "translates to HLSL 5.1 with bindings as registers and sets as spaces" do
+    vertex = read(FIXTURE_SHADERS, "surfaceVertex.hlsl")
+    fragment = read(FIXTURE_SHADERS, "surfaceFragment.hlsl")
+    fragment.should contain("cbuffer Surface_std140 : register(b2, space0)")
+    fragment.should contain("Texture2D<float4> image : register(t0, space0);")
+    fragment.should contain("SamplerState _image_sampler : register(s0, space0);")
+    # std140 offsets survive as packoffsets, so the shared packer serves Direct3D.
+    fragment.should contain("float surface_exposure : packoffset(c4);")
+    vertex.should contain("float3 position : TEXCOORD0;")
+    vertex.should contain("uint gl_InstanceIndex : SV_InstanceID;")
+    vertex.should_not contain("SPIRV_Cross_VertexInfo")
+    # The Metal family: no Vulkan y flip.
+    vertex.should_not contain("-gl_Position.y")
+    fragment.should contain("SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)")
+  end
+
+  it "declares every varying so Direct3D links stages by register" do
+    with_program(<<-SLANG) do |dir|
+      struct Varyings {
+          float4 position : SV_Position;
+          [[vk::location(0)]] float2 uv : TEXCOORD0;
+          [[vk::location(1)]] float3 normal : NORMAL;
+          [[vk::location(2)]] nointerpolation int layer : LAYER;
+          [[vk::location(3)]] float4 color : COLOR;
+      };
+      [shader("vertex")]
+      Varyings linkVertex(uint id : SV_VulkanVertexID) {
+          Varyings output;
+          output.position = float4(float(id), 0.0, 0.0, 1.0);
+          output.uv = float2(0.0);
+          output.normal = float3(0.0);
+          output.layer = int(id);
+          output.color = float4(1.0);
+          return output;
+      }
+      [shader("fragment")]
+      float4 linkFragment(Varyings input, bool front : SV_IsFrontFace) : SV_Target {
+          return front ? input.color : float4(input.position.xy, 0.0, 1.0);
+      }
+      SLANG
+      build(dir)
+      generated = File.join(dir, "generated", "probe")
+      signature = ->(file : String, name : String) do
+        File.read(File.join(generated, file))[/struct #{name}\n\{\n(.*?)\n\};/m, 1].lines.map(&.strip)
+      end
+      signature.call("linkVertex.hlsl", "SPIRV_Cross_Output").map(&.split(" : ").last).should eq([
+        "TEXCOORD0;", "TEXCOORD1;", "TEXCOORD2;", "TEXCOORD3;", "SV_Position;",
+      ])
+      fragment = signature.call("linkFragment.hlsl", "SPIRV_Cross_Input")
+      fragment.map(&.split(" : ").last).should eq(["TEXCOORD0;", "TEXCOORD1;", "TEXCOORD2;", "TEXCOORD3;", "SV_Position;", "SV_IsFrontFace;"])
+      fragment[0].should eq("float2 garnet_link0 : TEXCOORD0;")
+      fragment[1].should eq("float3 garnet_link1 : TEXCOORD1;")
+      fragment[2].should eq("nointerpolation int garnet_link2 : TEXCOORD2;")
+    end
+  end
+
   it "branches on the backend family macros" do
     vulkan = SPIRV::Module.parse(File.open(File.join(FIXTURE_SHADERS, "generated", "surface", "surfaceVertex.spv"), "rb", &.getb_to_end))
     vulkan.instructions.size.should be > 0
@@ -74,6 +131,11 @@ describe Garnet::ShaderCompiler::Builder do
       {"image", "sampler2d", 0}, {"surface", "uniform_block", 2},
     ])
     manifest["gl_blocks"].should eq({"surface" => "garnet_block2"})
+    manifest["hlsl"]["shader_model"].should eq("5_1")
+    manifest["hlsl"]["entry_function"].should eq("main")
+    manifest["hlsl"]["registers"].as_a.map { |register| {register["name"], register["kind"], register["register"], register["space"]} }.should eq([
+      {"image", "srv", "t0", 0}, {"image", "sampler", "s0", 0}, {"surface", "cbv", "b2", 0},
+    ])
     block = manifest["blocks"][0]
     block["size"].should eq(288)
     exposure = block["fields"].as_a.find!(&.["name"].==("exposure"))

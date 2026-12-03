@@ -35,6 +35,12 @@ describe "generated shader module" do
     vertex.metal_function.should eq("surfaceVertex")
     vertex.glsl.should start_with("#version 330")
     vertex.essl.should start_with("#version 300 es")
+    vertex.hlsl.should contain("SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)")
+  end
+
+  it "lists Direct3D registers for root signatures" do
+    Surface::HLSL_REGISTERS.should eq([{"image", :srv, 0, 0}, {"image", :sampler, 0, 0}, {"surface", :cbv, 2, 0}])
+    Surface::SURFACE_FRAGMENT.hlsl.should contain("Texture2D<float4> image : register(t0, space0);")
   end
 
   it "lists bindings and GL block names" do

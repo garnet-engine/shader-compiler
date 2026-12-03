@@ -31,6 +31,33 @@
   "gl_blocks": {
     "surface": "garnet_block2"
   },
+  "hlsl": {
+    "shader_model": "5_1",
+    "entry_function": "main",
+    "registers": [
+      {
+        "name": "image",
+        "kind": "srv",
+        "register": "t0",
+        "index": 0,
+        "space": 0
+      },
+      {
+        "name": "image",
+        "kind": "sampler",
+        "register": "s0",
+        "index": 0,
+        "space": 0
+      },
+      {
+        "name": "surface",
+        "kind": "cbv",
+        "register": "b2",
+        "index": 2,
+        "space": 0
+      }
+    ]
+  },
   "blocks": [
     {
       "name": "Surface",

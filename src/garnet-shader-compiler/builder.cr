@@ -57,12 +57,13 @@ module Garnet::ShaderCompiler
       paths = {} of String => Hash(String, String)
       functions = {} of String => String
       gl_blocks = {} of String => String
+      varyings = HLSL.varyings(programs[:metal].reflection, file)
       entries.each do |entry|
-        translate(file, entry, programs, reflection, files, functions, gl_blocks)
+        translate(file, entry, programs, reflection, varyings[entry.name]? || [] of HLSL::Varying, files, functions, gl_blocks)
         paths[entry.name] = {
           "spirv" => "#{relative}/#{entry.name}.spv", "metal" => "#{relative}/#{entry.name}.metal",
           "metal_ios" => "#{relative}/#{entry.name}.ios.metal", "glsl" => "#{relative}/#{entry.name}.glsl",
-          "essl" => "#{relative}/#{entry.name}.essl",
+          "essl" => "#{relative}/#{entry.name}.essl", "hlsl" => "#{relative}/#{entry.name}.hlsl",
         }
       end
       files["#{name}.json"] = manifest(name, file, entries, reflection, gl_blocks).to_slice
@@ -80,7 +81,7 @@ module Garnet::ShaderCompiler
     end
 
     private def translate(file : String, entry : Entry, programs : Hash(Symbol, Slang::Program), reflection : Reflection,
-                          files : Hash(String, Bytes), functions : Hash(String, String), gl_blocks : Hash(String, String)) : Nil
+                          varyings : Array(HLSL::Varying), files : Hash(String, Bytes), functions : Hash(String, String), gl_blocks : Hash(String, String)) : Nil
       modules = programs.map do |family, program|
         spirv = program.spirv(entry.name)
         mod = SPIRV::Module.parse(spirv)
@@ -92,6 +93,8 @@ module Garnet::ShaderCompiler
       ios, ios_function = Translator.metal(modules[:metal][0], entry, :ios)
       raise Error.new("#{file}: #{entry.name} has different Metal names on macOS and iOS") unless function == ios_function
       files["#{entry.name}.metal"] = metal.to_slice
+      # Direct3D shares Metal's clip space, depth range and framebuffer orientation.
+      files["#{entry.name}.hlsl"] = Translator.hlsl(modules[:metal][0], entry, reflection, varyings, file).to_slice
       files["#{entry.name}.ios.metal"] = ios.to_slice
       functions[entry.name] = function
       # GLSL lacks NaN-aware min/max/clamp, which translators emulate with
@@ -123,6 +126,13 @@ module Garnet::ShaderCompiler
           end
           json.field "resources", reflection.resources
           json.field "gl_blocks", gl_blocks
+          json.field "hlsl" do
+            json.object do
+              json.field "shader_model", "5_1"
+              json.field "entry_function", "main"
+              json.field "registers", HLSLRegister.for(reflection)
+            end
+          end
           json.field "blocks", reflection.blocks
         end
       end + "\n"
