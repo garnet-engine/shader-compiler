@@ -5,6 +5,9 @@ module Garnet::ShaderCompiler
     # Built-ins that need Vulkan draw-parameter features Garnet's renderers do not enable.
     DRAW_PARAMETERS = {SPIRV::BuiltIn::BaseVertex, SPIRV::BuiltIn::BaseInstance, SPIRV::BuiltIn::DrawIndex}
     MSL_VERSION     = SPIRVCross.msl_version(2, 1)
+    # Shader model 5.1: the newest `D3DCompile` (d3dcompiler_47) accepts, and
+    # the first with register spaces.
+    HLSL_SHADER_MODEL = 51_u32
 
     # MSL for *platform*, with SPIR-V bindings as buffer, texture and sampler
     # indices. Returns the source and the entry point's function name.
@@ -49,6 +52,48 @@ module Garnet::ShaderCompiler
         compiler.compile
       ensure
         context.close
+      end
+    end
+
+    # HLSL for Direct3D 12 at shader model 5.1, which `D3DCompile`
+    # (d3dcompiler_47) compiles to DXBC. *spirv* is the Metal family's,
+    # whose clip space (y up, depth 0..1) and framebuffer orientation (row 0
+    # at the top) are Direct3D's too. Each resource keeps its SPIR-V binding
+    # as its register and its descriptor set as its space: a uniform block at
+    # binding N is `register(bN, space0)`, a texture `tN`, a sampler `sN` and
+    # a combined sampler both `tN` and `sN`. The entry point is `main`, and
+    # vertex inputs and varyings use the `TEXCOORD<location>` semantics;
+    # `HLSL.link` declares all of *varyings*, so stages link by register.
+    def self.hlsl(spirv : Bytes, entry : Entry, reflection : Reflection, varyings : Array(HLSL::Varying), label : String) : String
+      where = "#{label} #{entry.name} (HLSL)"
+      context = SPIRVCross::Context.new
+      source = begin
+        compiler = context.compiler(spirv, :hlsl)
+        compiler.set(:hlsl_shader_model, HLSL_SHADER_MODEL)
+        compiler.compile
+      ensure
+        context.close
+      end
+      check_hlsl(source, reflection, where)
+      HLSL.link(source, entry.stage, varyings, where)
+    end
+
+    # The registers HLSL declares, as `{class, index, space}`.
+    def self.hlsl_registers(source : String) : Array(Tuple(Char, Int32, Int32))
+      source.scan(/:\s*register\(([a-z])(\d+),\s*space(\d+)\)/).map { |match| {match[1][0], match[2].to_i, match[3].to_i} }
+    end
+
+    # Checks that *source* declares exactly the registers `HLSLRegister.for`
+    # derives from *reflection*, and no base-vertex constants.
+    private def self.check_hlsl(source : String, reflection : Reflection, where : String) : Nil
+      if source.includes?("SPIRV_Cross_VertexInfo")
+        raise Error.new("#{where}: needs base vertex or instance constants, which Garnet's Direct3D 12 renderer does not provide")
+      end
+      expected = HLSLRegister.for(reflection).map { |register| {register.class_char, register.index, register.space} }
+      hlsl_registers(source).each do |register|
+        unless expected.includes?(register)
+          raise Error.new("#{where}: declares register(#{register[0]}#{register[1]}, space#{register[2]}), which no reflected resource maps to")
+        end
       end
     end
 

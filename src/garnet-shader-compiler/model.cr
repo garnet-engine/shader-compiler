@@ -95,6 +95,56 @@ module Garnet::ShaderCompiler
     end
   end
 
+  # A Direct3D register an HLSL resource is bound to. *kind* is the
+  # descriptor type a root signature range declares: `cbv` (`b` registers),
+  # `srv` (`t`) or `sampler` (`s`). The index is the SPIR-V binding and the
+  # space the descriptor set.
+  record HLSLRegister, name : String, kind : Kind, index : Int32, space : Int32 do
+    enum Kind
+      CBV
+      SRV
+      Sampler
+    end
+
+    # The registers of every resource in *reflection*, in resource order. A
+    # combined sampler takes an SRV and a sampler register.
+    def self.for(reflection : Reflection) : Array(HLSLRegister)
+      reflection.resources.flat_map do |resource|
+        kinds = case resource.kind
+                in .uniform_block? then [Kind::CBV]
+                in .sampler2_d?    then [Kind::SRV, Kind::Sampler]
+                in .texture2_d?    then [Kind::SRV]
+                in .sampler?       then [Kind::Sampler]
+                end
+        kinds.map { |kind| new(resource.name, kind, resource.binding, resource.set) }
+      end
+    end
+
+    # The manifest and generated-module spelling: `cbv`, `srv` or `sampler`.
+    def kind_name : String
+      kind.to_s.downcase
+    end
+
+    # The HLSL register class letter.
+    def class_char : Char
+      case kind
+      in .cbv?     then 'b'
+      in .srv?     then 't'
+      in .sampler? then 's'
+      end
+    end
+
+    def to_json(json : JSON::Builder) : Nil
+      json.object do
+        json.field "name", name
+        json.field "kind", kind_name
+        json.field "register", "#{class_char}#{index}"
+        json.field "index", index
+        json.field "space", space
+      end
+    end
+  end
+
   # An entry point and its stage.
   record Entry, name : String, stage : Slang::Stage do
     def stage_name : String

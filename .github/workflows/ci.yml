@@ -85,3 +85,18 @@ jobs:
 
       - name: Check the committed fixture output is current
         run: crystal run src/main.cr -- build spec/fixtures/shaders --check
+
+      - name: Compile the fixture HLSL with fxc
+        # The Windows SDK's fxc.exe at shader model 5.1, as the Direct3D 12
+        # renderer compiles HLSL with D3DCompile. Dash options keep MSYS from
+        # rewriting them as paths.
+        run: |
+          fxc="$(ls "/c/Program Files (x86)/Windows Kits/10/bin/"*/x64/fxc.exe | sort -V | tail -1)"
+          for source in spec/fixtures/shaders/generated/*/*.hlsl; do
+            case "$source" in
+              *Vertex.hlsl) profile=vs_5_1 ;;
+              *) profile=ps_5_1 ;;
+            esac
+            echo "$profile $source"
+            "$fxc" -nologo -T "$profile" -E main -O3 -Fo NUL "$source"
+          done
