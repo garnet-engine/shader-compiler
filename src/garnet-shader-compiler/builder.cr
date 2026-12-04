@@ -41,8 +41,11 @@ module Garnet::ShaderCompiler
     end
 
     private def artifacts(file : String, name : String, programs : Hash(Symbol, Slang::Program), check : Bool) : Array(String)
-      programs.each_value { |program| @output.puts "#{file}: #{program.warnings}" unless program.warnings.empty? }
       reflection = Reflection.parse(programs[:vulkan].reflection, file)
+      programs.each_value do |program|
+        warnings = Builder.warnings(program.warnings, reflection)
+        @output.puts "#{file}: #{warnings}" unless warnings.empty?
+      end
       entries = programs[:vulkan].entry_points.map { |point| Entry.new(point.name, point.stage) }
       raise Error.new("#{file}: no [shader(...)] entry points") if entries.empty?
       programs.each do |family, program|
@@ -80,6 +83,26 @@ module Garnet::ShaderCompiler
       changed
     end
 
+    # Slang's *warnings* without its explicit-binding-overlap warnings
+    # (E39001) between uniform blocks: blocks may share a binding when no
+    # entry point uses two of them, which `Translator.check` verifies.
+    def self.warnings(warnings : String, reflection : Reflection) : String
+      blocks = reflection.resources.select(&.kind.uniform_block?).map(&.name)
+      diagnostics = [] of String
+      warnings.each_line(chomp: false) do |line|
+        if diagnostics.empty? || line.matches?(/\A\S.*\b(?:warning|error)\[/)
+          diagnostics << line
+        else
+          diagnostics[-1] += line
+        end
+      end
+      diagnostics.reject! do |diagnostic|
+        match = diagnostic.match(/warning\[E39001\].*?parameter '(\w+)' overlaps with parameter '(\w+)'/m)
+        match && blocks.includes?(match[1]) && blocks.includes?(match[2])
+      end
+      diagnostics.join.strip
+    end
+
     private def translate(file : String, entry : Entry, programs : Hash(Symbol, Slang::Program), reflection : Reflection,
                           varyings : Array(HLSL::Varying), files : Hash(String, Bytes), functions : Hash(String, String), gl_blocks : Hash(String, String)) : Nil
       modules = programs.map do |family, program|
@@ -105,7 +128,7 @@ module Garnet::ShaderCompiler
       files["#{entry.name}.essl"] = Translator.glsl(gl_spirv, gl_module, es: true, compute: entry.stage.compute?).to_slice
       gl_module.resources.select(&.kind.uniform_block?).each do |resource|
         next unless binding = resource.binding
-        if reflected = reflection.resources.find { |candidate| candidate.binding == binding && candidate.set == resource.set }
+        if reflected = Translator.reflected_block(reflection, resource)
           gl_blocks[reflected.name] = Translator.block_name(binding)
         end
       end

@@ -36,6 +36,10 @@ module Garnet::ShaderCompiler
           raise Error.new("#{location}: unsupported parameter kind #{kind}")
         end
       end
+      resources.group_by { |resource| {resource.set, resource.binding} }.each do |(set, index), shared|
+        next if shared.size < 2 || shared.all?(&.kind.uniform_block?)
+        raise Error.new("#{label}: #{shared.join(", ", &.name)} share binding #{index} in set #{set}; only uniform blocks may share a binding")
+      end
       new(resources, blocks)
     end
 

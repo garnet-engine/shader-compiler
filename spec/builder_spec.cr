@@ -213,6 +213,60 @@ describe Garnet::ShaderCompiler::Builder do
     end
   end
 
+  it "lets entry points read different uniform blocks at one binding" do
+    with_program(<<-SLANG) do |dir|
+      struct Tone { float exposure; float curve; };
+      struct Edge { float4 color; float intensity; };
+      [[vk::binding(4, 0)]] ConstantBuffer<Tone> tone;
+      [[vk::binding(4, 0)]] ConstantBuffer<Edge> edge;
+      [shader("fragment")]
+      float4 toneFragment() : SV_Target { return float4(tone.exposure, tone.curve, 0.0, 1.0); }
+      [shader("fragment")]
+      float4 edgeFragment() : SV_Target { return edge.color * edge.intensity; }
+      SLANG
+      output = IO::Memory.new
+      Garnet::ShaderCompiler::Builder.new(Garnet::ShaderCompiler::Config.load(dir), SLANG, output).build
+      output.to_s.should_not contain("E39001")
+      crystal = File.read(File.join(dir, "src", "probe.cr"))
+      crystal.should contain(%("tone" => 4,))
+      crystal.should contain(%("edge" => 4,))
+      crystal.should contain(%("tone" => "garnet_block4",))
+      crystal.should contain(%("edge" => "garnet_block4",))
+      crystal.should contain("struct Tone\n    SIZE = 16")
+      crystal.should contain("struct Edge\n    SIZE = 32")
+      hlsl = File.read(File.join(dir, "generated", "probe", "edgeFragment.hlsl"))
+      hlsl.should contain("register(b4, space0)")
+      hlsl.should_not contain("exposure")
+    end
+  end
+
+  it "rejects an entry point that reads two uniform blocks at one binding" do
+    with_program(<<-SLANG) do |dir|
+      struct Tone { float exposure; };
+      struct Edge { float4 color; };
+      [[vk::binding(4, 0)]] ConstantBuffer<Tone> tone;
+      [[vk::binding(4, 0)]] ConstantBuffer<Edge> edge;
+      [shader("fragment")]
+      float4 both() : SV_Target { return edge.color * tone.exposure; }
+      SLANG
+      expect_raises(Error, /uniform blocks .* share binding 4 in set 0; an entry point may use only one block per binding/) { build(dir) }
+    end
+  end
+
+  it "rejects a uniform block sharing a binding with a texture" do
+    with_program(<<-SLANG) do |dir|
+      struct Tone { float exposure; };
+      [[vk::binding(1, 0)]] ConstantBuffer<Tone> tone;
+      [[vk::binding(1, 0)]] Sampler2D image;
+      [shader("fragment")]
+      float4 shade(float2 uv : TEXCOORD0) : SV_Target { return image.Sample(uv); }
+      [shader("fragment")]
+      float4 expose() : SV_Target { return float4(tone.exposure); }
+      SLANG
+      expect_raises(Error, /share binding 1 in set 0; only uniform blocks may share a binding/) { build(dir) }
+    end
+  end
+
   it "rejects program names that make no Crystal constant" do
     with_program(%([shader("fragment")] float4 shade() : SV_Target { return float4(1.0); }), "_") do |dir|
       expect_raises(Error, /no letters for a Crystal constant/) { build(dir) }

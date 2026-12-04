@@ -48,6 +48,7 @@ Each program compiles to SPIR-V once per backend family, with every family macro
 Translation rules:
 
 - Resources keep their SPIR-V binding numbers everywhere. Metal `buffer`, `texture` and `sampler` indices equal them.
+- Uniform blocks may share a binding when no entry point reads two of them, so entry points of one program can each have their own parameter block in the same slot (one pipeline layout, a different block size per stage). `BINDINGS` and `GL_BLOCKS` list every block's name, the build drops Slang's overlap warning (E39001) for them, and it fails if an entry point reads two blocks at one binding or a block shares a binding with a texture or sampler.
 - GLSL 330 has no binding qualifiers and links stages by name, so names stand in for bindings: varyings are `garnet_varying<location>` on both sides, uniform blocks `garnet_block<binding>` (also listed in `GL_BLOCKS`) and combined samplers `garnet_sampler<binding>`. A renderer binds each block to the same-numbered block binding and each sampler to the same-numbered texture unit, for any program. GL vertex stages remap depth to -1..1.
 - For GL, `NMin`/`NMax`/`NClamp` become plain `min`/`max`/`clamp`. GLSL has no NaN-aware forms and would otherwise emulate them.
 - Matrices use column-major layout, matching GLSL: `mul(m, v)` is GLSL's `m * v`.
