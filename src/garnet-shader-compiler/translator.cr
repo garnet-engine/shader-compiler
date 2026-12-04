@@ -138,12 +138,25 @@ module Garnet::ShaderCompiler
           raise Error.new("#{where}: uses #{builtin}, which needs Vulkan draw parameters. Use SV_VulkanInstanceID or SV_VulkanVertexID")
         end
       end
-      mod.resources.select(&.kind.uniform_block?).each do |resource|
-        reflected = reflection.resources.find { |candidate| candidate.binding == resource.binding && candidate.set == resource.set }
+      blocks = mod.resources.select(&.kind.uniform_block?)
+      blocks.group_by { |resource| {resource.set, resource.binding} }.each do |(set, binding), shared|
+        next unless shared.size > 1
+        raise Error.new("#{where}: uniform blocks #{shared.join(", ", &.name)} share binding #{binding} in set #{set}; an entry point may use only one block per binding")
+      end
+      blocks.each do |resource|
+        reflected = reflected_block(reflection, resource)
         block = reflected.try(&.block).try { |name| reflection.blocks.find(&.name.==(name)) } ||
                 raise Error.new("#{where}: uniform block at binding #{resource.binding} is missing from reflection")
         compare(mod.block(resource.type.id), block, where)
       end
+    end
+
+    # The reflected uniform block that SPIR-V *resource* is. Uniform blocks
+    # used by different entry points may share a binding, so a binding with
+    # several is matched by name too.
+    def self.reflected_block(reflection : Reflection, resource : SPIRV::Resource) : Resource?
+      candidates = reflection.resources.select { |candidate| candidate.binding == resource.binding && candidate.set == resource.set }
+      candidates.size > 1 ? candidates.find(&.name.==(resource.name)) : candidates.first?
     end
 
     private def self.compare(actual : SPIRV::Block, expected : Block, where : String) : Nil
