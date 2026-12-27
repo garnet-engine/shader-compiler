@@ -11,7 +11,7 @@ module Garnet::ShaderCompiler
     # Files removed by the last `#build`.
     getter removed = [] of String
 
-    def initialize(@config : Config, @compiler : Slang::Compiler, @output : IO = STDOUT)
+    def initialize(@config : Config, @compiler : Slang::Compiler, @output : IO = STDOUT, @report : InstructionReport? = nil)
     end
 
     # Builds all programs and returns the paths that changed. With *check*,
@@ -124,6 +124,7 @@ module Garnet::ShaderCompiler
       # extra isnan tests; GL shaders use the plain forms, as GLSL authors would.
       gl_spirv = SPIRV::Transform.relax_nan_min_max(modules[:gl][0])
       gl_module = SPIRV::Module.parse(gl_spirv)
+      @report.try &.add(@config.dir, file, entry, modules[:vulkan][1], modules[:metal][1], gl_module)
       files["#{entry.name}.glsl"] = Translator.glsl(gl_spirv, gl_module, es: false, compute: entry.stage.compute?).to_slice
       files["#{entry.name}.essl"] = Translator.glsl(gl_spirv, gl_module, es: true, compute: entry.stage.compute?).to_slice
       gl_module.resources.select(&.kind.uniform_block?).each do |resource|

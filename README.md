@@ -41,6 +41,18 @@ For each program `NAME.slang`:
 
 Commit the outputs, so people who use the shaders don't need the compiler. Outputs are deterministic and already formatted, and files a program no longer produces are removed.
 
+### Inspecting compiled shaders
+
+Run `garnet shaders build graphics/shaders --check --stats` to inspect a fresh compilation without writing artifacts. Omit `--check` to generate the usual files as well. Build messages go to stderr. Stdout holds one JSON object for all requested directories. Stale outputs still produce a complete report with exit code 3 in check mode. A compiler error produces no report.
+
+In schema 1, each item in `entries` identifies the absolute shader `directory`, `program`, entry `name` and `stage`. Its `spirv` object has separate `vulkan`, `metal` and `gl` counts. The top-level `families` map lists the output formats consuming each module. HLSL uses the Metal input and both GLSL variants use the GL input after the NaN transform.
+
+- `instructions` and `functions` count static function bodies reachable through direct calls. Shared helpers count once. Debug metadata is excluded.
+- `image_reads` includes samples, fetches, gathers and reads. `image_writes` counts image stores.
+- `branches` counts conditional branches and switches. `loops` counts structured loop merges.
+
+Use these numbers to compare changes to a shader stage within a family. They describe the intermediate representation before native compilation. GPU time also depends on driver optimizations, runtime control flow and workload.
+
 ### Backends
 
 Each program compiles to SPIR-V once per backend family, with every family macro defined: `GARNET_VULKAN`, `GARNET_METAL` and `GARNET_GL` are each `1` for its own family and `0` otherwise. Branch on them only for real platform differences, such as Vulkan's flipped clip-space Y. Entry points must be the same in every family.

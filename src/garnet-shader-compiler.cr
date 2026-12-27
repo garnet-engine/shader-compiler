@@ -9,6 +9,7 @@ require "./garnet-shader-compiler/reflection"
 require "./garnet-shader-compiler/hlsl"
 require "./garnet-shader-compiler/translator"
 require "./garnet-shader-compiler/codegen"
+require "./garnet-shader-compiler/instruction_report"
 require "./garnet-shader-compiler/builder"
 require "./garnet-shader-compiler/command"
 
